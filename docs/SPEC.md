@@ -395,7 +395,11 @@ Kyrgyzstan has none (UTC+6). Accepted risk (§13.4).
   own `/api/` answers carry `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
 - **Order of checks** on every `/api/` call except the session and sign-in routes: a session (401
   `session.none`), then for `POST`, `PUT`, `PATCH`, `DELETE` the CSRF token and Go's cross-origin check
-  (403 `csrf.invalid`), then the endpoint's role (403 `role.notAllowed`).
+  (403 `csrf.invalid`), then the endpoint's role (403 `role.notAllowed`). Then (agreed 2026-12-14) the
+  request's form (400), its fields (422 `validation`, every invalid field at once), the entity exists
+  (404), its revision (409 `revision.conflict`), its state (409 `entity.archived`, `entity.active`),
+  and last the rules against other data (409 `name.taken`, `delete.blocked`). The first that fails
+  answers.
 - **HSTS** (§3.4) and **optimistic locking** (§12.1).
 
 ---
@@ -2107,7 +2111,9 @@ The event-by-event reactions are in §10.6. In addition:
   Franchises, Stores, TVs, Pending (with a count badge), Image-slots, Update plans, History, and App
   updates (Admins only).
 - **List pages**: search, filters, a "show archived" toggle and a "+ New" button; rows open detail
-  pages.
+  pages. Names sort in ICU's root collation, ignoring case and accents and following no one
+  language's order (Latin before Cyrillic); the search finds names containing the text, compared as
+  names are (§5.1) (agreed 2026-12-14).
 - **Detail pages**: breadcrumbs; a header with the actions (Edit / Move… / Archive / Delete; a TV has
   no Move…: its store is changed under Edit, §12.6); tabs below. Archived (frozen) entities show only Un-archive / Delete (archived TVs also the maintenance
   actions of §6.2).
@@ -2122,6 +2128,10 @@ The event-by-event reactions are in §10.6. In addition:
   viewer's local time zone, converted to UTC, and executed at that UTC moment (§3.7, agreed 2026-12-05).
 - **Optimistic locking**: every entity carries a revision number. A save based on an outdated revision
   is refused: "Changed by someone else — reload to see the latest version".
+- **Edits** save only the fields that changed, each with its own entry (a rename and a new
+  description in one save: `renamed` and `description_changed`, one new revision). A save that
+  changes nothing writes no entry and keeps the revision. A change of case alone is a rename (agreed
+  2026-12-14).
 - **Delete** is shown only to Admins (except on menu update plans, §12.15). It is enabled only for
   archived entities whose dependants are all archived (a tooltip explains otherwise), and for
   **expired** TVs. **Revoked** TVs have no Delete
@@ -2602,7 +2612,7 @@ are checked at the start of implementation; if one fails, the named fallback is 
 | Scope rules | Partial unique indexes: franchises `(name_key)`; stores and slots `(franchise_id, name_key)`; TVs `(store_id, name_key) WHERE state IN ('active', 'archived')`; update plans `(kind, name_key)` |
 | IDs | **UUIDv7**, generated in Go |
 | Times | `timestamptz` |
-| Optimistic locking | A `revision` column; `UPDATE … WHERE id = $1 AND revision = $2`, zero rows = changed by someone else |
+| Optimistic locking | A `revision` column. The operation locks the row (`SELECT … FOR UPDATE`) and compares its revision with the one sent: another is changed by someone else, no row is not found. Each change raises it by one (2026-12-14) |
 | Relations | Foreign keys between live entities; **none from the history log** (§8.5) |
 | History log | One table; old and new values as JSON snapshots; indexes for the History page filters; a folded snapshot-name column for name search; a **trigger refuses UPDATE and DELETE** |
 | Transactions | One operation = one transaction: the change, its cascades and all its history entries |
@@ -2803,6 +2813,7 @@ Earlier decisions or proposals that were replaced. Only the "Final" column is va
 | Reinstall right after registration | The TV reinstalls the version it runs, served by the APK download (which serves the released version) | Only if the server has the TV's own version, which it then serves; otherwise skipped (2026-12-09) |
 | Choosing the app as home app | O16 open: (a) a setup step only, or (b) the app asking whenever its screen is shown; then, earlier on 2026-12-08: never asked by itself | The home app selection opens by itself once, right after registration, when launcher mode is on; otherwise only through the staff screen's Set as home app (2026-12-08) |
 | Order of the setup screens after registration | The installation (update or reinstall) first, then, after its restart, the home app selection (2026-12-08); that needed a stored marker to survive the restart | The home app selection first, then the installation once the app's screen is back in front, both in one app run within a **10-minute setup window**; nothing stored. The reinstall is skipped when Android already lists the app as its own installer (2026-12-09) |
+| Optimistic locking | `UPDATE … WHERE id = $1 AND revision = $2`, zero rows = changed by someone else | Lock the row, then compare its revision: tells a changed entity from a deleted one, checks its state before writing, and is the lock the checks across rows need anyway (§14.3; 2026-12-14) |
 | Users table | None: Entra owns the users; sessions kept the display name (2026-12-11) | A table of the users seen at sign-in and refresh, which sessions refer to, for current names in history (§5.12, §8.5; 2026-12-12) |
 
 ### 15.2 Rejected alternatives

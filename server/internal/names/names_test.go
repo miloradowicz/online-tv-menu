@@ -106,6 +106,23 @@ func TestKey(t *testing.T) {
 	}
 }
 
+// TestSearchKey: a search is cleaned as a name is, then keyed, and nothing in it is refused.
+func TestSearchKey(t *testing.T) {
+	for in, want := range map[string]string{
+		"  BURGER   Кинг ":   Key("burger кинг"),
+		"STRAẞE":             "strasse",
+		"":                   "",
+		"   ":                "",
+		"a\tb":               "a\tb", // a name refuses the tab; a search for it just finds nothing
+		"100%_off":           "100%_off",
+		"CAFE\u0301 Central": Key("Café central"),
+	} {
+		if got := SearchKey(in); got != want {
+			t.Errorf("SearchKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestCharParam(t *testing.T) {
 	for r, want := range map[rune]string{'\u200b': "U+200B", '\t': "U+0009", '\U0001F600': "U+1F600"} {
 		if got := (Problem{Code: InvalidCharacter, Char: r}).CharParam(); got != want {

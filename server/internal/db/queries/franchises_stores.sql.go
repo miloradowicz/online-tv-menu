@@ -11,6 +11,25 @@ import (
 	"github.com/google/uuid"
 )
 
+const countFranchises = `-- name: CountFranchises :one
+SELECT count(*) FROM franchises
+WHERE ($1::boolean OR status = 'active')
+  AND name_key LIKE $2::text
+`
+
+type CountFranchisesParams struct {
+	IncludeArchived bool
+	Pattern         string
+}
+
+// How many franchises ListFranchises finds on all its pages.
+func (q *Queries) CountFranchises(ctx context.Context, arg CountFranchisesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countFranchises, arg.IncludeArchived, arg.Pattern)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createFranchise = `-- name: CreateFranchise :one
 INSERT INTO franchises (id, name, name_key, description)
 VALUES ($1, $2, $3, $4)
@@ -80,6 +99,41 @@ func (q *Queries) CreateStore(ctx context.Context, arg CreateStoreParams) (Store
 	return i, err
 }
 
+const deleteFranchise = `-- name: DeleteFranchise :exec
+DELETE FROM franchises WHERE id = $1
+`
+
+func (q *Queries) DeleteFranchise(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteFranchise, id)
+	return err
+}
+
+const deleteStore = `-- name: DeleteStore :exec
+DELETE FROM stores WHERE id = $1
+`
+
+func (q *Queries) DeleteStore(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteStore, id)
+	return err
+}
+
+const franchiseByNameKey = `-- name: FranchiseByNameKey :one
+SELECT id, name FROM franchises WHERE name_key = $1
+`
+
+type FranchiseByNameKeyRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// The franchise holding a name, for name.taken.
+func (q *Queries) FranchiseByNameKey(ctx context.Context, nameKey string) (FranchiseByNameKeyRow, error) {
+	row := q.db.QueryRow(ctx, franchiseByNameKey, nameKey)
+	var i FranchiseByNameKeyRow
+	err := row.Scan(&i.ID, &i.Name)
+	return i, err
+}
+
 const getFranchise = `-- name: GetFranchise :one
 SELECT id, name, name_key, description, status, revision FROM franchises WHERE id = $1
 `
@@ -117,6 +171,74 @@ func (q *Queries) GetStore(ctx context.Context, id uuid.UUID) (Store, error) {
 	return i, err
 }
 
+const listFranchises = `-- name: ListFranchises :many
+SELECT f.id, f.name, f.name_key, f.description, f.status, f.revision, c.active_stores, c.archived_stores
+FROM franchises f
+CROSS JOIN LATERAL (
+    SELECT count(*) FILTER (WHERE s.status = 'active')   AS active_stores,
+           count(*) FILTER (WHERE s.status = 'archived') AS archived_stores
+    FROM stores s WHERE s.franchise_id = f.id
+) c
+WHERE ($1::boolean OR f.status = 'active')
+  AND f.name_key LIKE $2::text
+ORDER BY
+    CASE WHEN $3::boolean THEN NULL ELSE f.name END COLLATE "und-x-icu" ASC,
+    CASE WHEN $3::boolean THEN f.name END COLLATE "und-x-icu" DESC,
+    f.id
+LIMIT $5::integer OFFSET $4::integer
+`
+
+type ListFranchisesParams struct {
+	IncludeArchived bool
+	Pattern         string
+	Descending      bool
+	Skip            int32
+	PageSize        int32
+}
+
+type ListFranchisesRow struct {
+	Franchise      Franchise
+	ActiveStores   int64
+	ArchivedStores int64
+}
+
+// A page of franchises with their store counts: archived ones only if asked, names matching pattern
+// (a LIKE pattern on name_key), by name in ICU's root collation, the id breaking ties.
+func (q *Queries) ListFranchises(ctx context.Context, arg ListFranchisesParams) ([]ListFranchisesRow, error) {
+	rows, err := q.db.Query(ctx, listFranchises,
+		arg.IncludeArchived,
+		arg.Pattern,
+		arg.Descending,
+		arg.Skip,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFranchisesRow
+	for rows.Next() {
+		var i ListFranchisesRow
+		if err := rows.Scan(
+			&i.Franchise.ID,
+			&i.Franchise.Name,
+			&i.Franchise.NameKey,
+			&i.Franchise.Description,
+			&i.Franchise.Status,
+			&i.Franchise.Revision,
+			&i.ActiveStores,
+			&i.ArchivedStores,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockFranchise = `-- name: LockFranchise :one
 SELECT id, name, name_key, description, status, revision FROM franchises WHERE id = $1 FOR UPDATE
 `
@@ -136,6 +258,39 @@ func (q *Queries) LockFranchise(ctx context.Context, id uuid.UUID) (Franchise, e
 	return i, err
 }
 
+const lockFranchiseStores = `-- name: LockFranchiseStores :many
+SELECT id, franchise_id, name, name_key, description, status, revision FROM stores WHERE franchise_id = $1 ORDER BY id FOR UPDATE
+`
+
+// A locked franchise's stores, locked in turn: parent before children (SPEC §14.3).
+func (q *Queries) LockFranchiseStores(ctx context.Context, franchiseID uuid.UUID) ([]Store, error) {
+	rows, err := q.db.Query(ctx, lockFranchiseStores, franchiseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Store
+	for rows.Next() {
+		var i Store
+		if err := rows.Scan(
+			&i.ID,
+			&i.FranchiseID,
+			&i.Name,
+			&i.NameKey,
+			&i.Description,
+			&i.Status,
+			&i.Revision,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockStore = `-- name: LockStore :one
 SELECT id, franchise_id, name, name_key, description, status, revision FROM stores WHERE id = $1 FOR UPDATE
 `
@@ -147,6 +302,61 @@ func (q *Queries) LockStore(ctx context.Context, id uuid.UUID) (Store, error) {
 	err := row.Scan(
 		&i.ID,
 		&i.FranchiseID,
+		&i.Name,
+		&i.NameKey,
+		&i.Description,
+		&i.Status,
+		&i.Revision,
+	)
+	return i, err
+}
+
+const storeCounts = `-- name: StoreCounts :one
+SELECT count(*) FILTER (WHERE status = 'active')   AS active,
+       count(*) FILTER (WHERE status = 'archived') AS archived
+FROM stores WHERE franchise_id = $1
+`
+
+type StoreCountsRow struct {
+	Active   int64
+	Archived int64
+}
+
+// A franchise's stores, active and archived.
+func (q *Queries) StoreCounts(ctx context.Context, franchiseID uuid.UUID) (StoreCountsRow, error) {
+	row := q.db.QueryRow(ctx, storeCounts, franchiseID)
+	var i StoreCountsRow
+	err := row.Scan(&i.Active, &i.Archived)
+	return i, err
+}
+
+const updateFranchise = `-- name: UpdateFranchise :one
+UPDATE franchises
+SET name = $2, name_key = $3, description = $4, status = $5, revision = revision + 1
+WHERE id = $1
+RETURNING id, name, name_key, description, status, revision
+`
+
+type UpdateFranchiseParams struct {
+	ID          uuid.UUID
+	Name        string
+	NameKey     string
+	Description *string
+	Status      string
+}
+
+// Writes a locked franchise's fields; its revision grows by one.
+func (q *Queries) UpdateFranchise(ctx context.Context, arg UpdateFranchiseParams) (Franchise, error) {
+	row := q.db.QueryRow(ctx, updateFranchise,
+		arg.ID,
+		arg.Name,
+		arg.NameKey,
+		arg.Description,
+		arg.Status,
+	)
+	var i Franchise
+	err := row.Scan(
+		&i.ID,
 		&i.Name,
 		&i.NameKey,
 		&i.Description,

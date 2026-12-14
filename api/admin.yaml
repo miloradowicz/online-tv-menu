@@ -48,6 +48,11 @@ info:
     `revision.conflict`, nothing saved. A successful change answers the entity as it now stands. An
     action that changes other entities too checks only the revision of the one acted on.
 
+    **Order of checks** (agreed 2026-12-14). Session, CSRF token, role; then the request's form (400);
+    its fields (422); the entity exists (404); its revision (409 `revision.conflict`); its state (409
+    `entity.archived`, `entity.active`); then rules against other data (409 `name.taken`,
+    `delete.blocked`). The first that fails answers.
+
     **Paging** (SPEC §12.1), 50 entries per page. Entity lists: `?page=` from 1, answered
     `{items, page, total}`; a page past the end is empty, not an error; `?sort=` names a field, `-` in
     front for descending, the id breaks ties. History: newest first, `?before=<entry id>`, answered
@@ -74,6 +79,10 @@ tags:
       `__Host-otm-sign-in` binds a sign-in attempt to the browser that started it (10 minutes, used
       once); `__Host-otm-session` names the session (7 days, fixed). The server keeps only their
       SHA-256.
+  - name: franchises
+    description: |
+      Franchises (SPEC §5.2) and their operations (SPEC §6.7). Names are cleaned and compared as SPEC
+      §5.1 says: unique across all franchises, archived ones too, ignoring case.
 
 paths:
   /health:
@@ -164,6 +173,179 @@ paths:
         "403": { $ref: "#/components/responses/Error" } # csrf.invalid
         "503": { $ref: "#/components/responses/Error" } # unavailable
 
+  /api/franchises:
+    get:
+      operationId: listFranchises
+      tags: [franchises]
+      x-role: manager
+      summary: A page of franchises, active ones only unless archived ones are asked for.
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - name: sort
+          in: query
+          description: |
+            By name, ignoring case and accents, in no particular language's order (ICU's root
+            collation); `-name` descending. The id breaks ties.
+          schema: { type: string, enum: [name, -name], default: name }
+        - name: search
+          in: query
+          description: Only names containing this text, compared as names are (SPEC §5.1).
+          schema: { type: string }
+        - name: includeArchived
+          in: query
+          description: Archived franchises too (the list's "show archived" toggle).
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: The page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FranchisePage" }
+        "400": { $ref: "#/components/responses/Error" } # request.malformed
+        "401": { $ref: "#/components/responses/Error" } # session.none
+        "403": { $ref: "#/components/responses/Error" } # role.notAllowed
+        "503": { $ref: "#/components/responses/Error" } # unavailable
+    post:
+      operationId: createFranchise
+      tags: [franchises]
+      x-role: manager
+      summary: Creates an active franchise. History `created`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FranchiseCreate" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Franchise" }
+        "400": { $ref: "#/components/responses/Error" } # request.malformed, request.unknownField
+        "401": { $ref: "#/components/responses/Error" } # session.none
+        "403": { $ref: "#/components/responses/Error" } # csrf.invalid, role.notAllowed
+        "409": { $ref: "#/components/responses/Error" } # name.taken
+        "422": { $ref: "#/components/responses/Error" } # validation
+        "503": { $ref: "#/components/responses/Error" } # unavailable
+
+  /api/franchises/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getFranchise
+      tags: [franchises]
+      x-role: manager
+      summary: One franchise, active or archived.
+      responses:
+        "200":
+          description: The franchise.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Franchise" }
+        "400": { $ref: "#/components/responses/Error" } # request.malformed
+        "401": { $ref: "#/components/responses/Error" } # session.none
+        "403": { $ref: "#/components/responses/Error" } # role.notAllowed
+        "404": { $ref: "#/components/responses/Error" } # notFound
+        "503": { $ref: "#/components/responses/Error" } # unavailable
+    patch:
+      operationId: editFranchise
+      tags: [franchises]
+      x-role: manager
+      summary: Renames an active franchise or changes its description. History `renamed`, `description_changed`.
+      description: |
+        Changes only the fields sent; a field equal to what is stored changes nothing. A change of case
+        alone is a rename. Each field that changes writes its entry, old → new; the revision grows by
+        one if anything changed. Nothing changed: the franchise as it stands, no entry.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FranchiseEdit" }
+      responses:
+        "200":
+          description: The franchise as it now stands.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Franchise" }
+        "400": { $ref: "#/components/responses/Error" } # request.malformed, request.unknownField
+        "401": { $ref: "#/components/responses/Error" } # session.none
+        "403": { $ref: "#/components/responses/Error" } # csrf.invalid, role.notAllowed
+        "404": { $ref: "#/components/responses/Error" } # notFound
+        "409": { $ref: "#/components/responses/Error" } # revision.conflict, entity.archived, name.taken
+        "422": { $ref: "#/components/responses/Error" } # validation
+        "503": { $ref: "#/components/responses/Error" } # unavailable
+    delete:
+      operationId: deleteFranchise
+      tags: [franchises]
+      x-role: admin
+      summary: Deletes an archived franchise and its stores. History `deleted`, then each store's `deleted`.
+      description: |
+        Only archived, and only once everything in it is archived (SPEC §6.4). Each store is deleted
+        with its own `deleted` entry, caused by the franchise's.
+      parameters:
+        - { name: revision, in: query, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "204": { description: Deleted. }
+        "400": { $ref: "#/components/responses/Error" } # request.malformed
+        "401": { $ref: "#/components/responses/Error" } # session.none
+        "403": { $ref: "#/components/responses/Error" } # csrf.invalid, role.notAllowed
+        "404": { $ref: "#/components/responses/Error" } # notFound
+        "409": { $ref: "#/components/responses/Error" } # revision.conflict, entity.active, delete.blocked
+        "503": { $ref: "#/components/responses/Error" } # unavailable
+
+  /api/franchises/{id}/archive:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: archiveFranchise
+      tags: [franchises]
+      x-role: manager
+      summary: Archives an active franchise; nothing in it is archived with it. History `archived`.
+      description: The GUI warns first when `counts` shows active stores (SPEC §6.3).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RevisionOnly" }
+      responses:
+        "200":
+          description: The franchise as it now stands.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Franchise" }
+        "400": { $ref: "#/components/responses/Error" } # request.malformed, request.unknownField
+        "401": { $ref: "#/components/responses/Error" } # session.none
+        "403": { $ref: "#/components/responses/Error" } # csrf.invalid, role.notAllowed
+        "404": { $ref: "#/components/responses/Error" } # notFound
+        "409": { $ref: "#/components/responses/Error" } # revision.conflict, entity.archived
+        "503": { $ref: "#/components/responses/Error" } # unavailable
+
+  /api/franchises/{id}/unarchive:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: unarchiveFranchise
+      tags: [franchises]
+      x-role: manager
+      summary: Un-archives an archived franchise. History `unarchived`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RevisionOnly" }
+      responses:
+        "200":
+          description: The franchise as it now stands.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Franchise" }
+        "400": { $ref: "#/components/responses/Error" } # request.malformed, request.unknownField
+        "401": { $ref: "#/components/responses/Error" } # session.none
+        "403": { $ref: "#/components/responses/Error" } # csrf.invalid, role.notAllowed
+        "404": { $ref: "#/components/responses/Error" } # notFound
+        "409": { $ref: "#/components/responses/Error" } # revision.conflict, entity.active
+        "503": { $ref: "#/components/responses/Error" } # unavailable
+
 components:
   responses:
     Error:
@@ -240,7 +422,32 @@ components:
             wrong one, or sent by a page of another site (SPEC §4.4). No params.
         - title: NotFound
           const: notFound
-          description: 404. No endpoint at this path under `/api/`. No params.
+          description: >-
+            404. No endpoint at this path under `/api/`, or no entity with the path's id (never was, or
+            deleted). No params.
+        - title: RevisionConflict
+          const: revision.conflict
+          description: >-
+            409. Changed by someone else since the revision sent was read; nothing saved. No params.
+        - title: EntityArchived
+          const: entity.archived
+          description: >-
+            409. The operation needs an active entity, and it is archived (SPEC §6.3). No params.
+        - title: EntityActive
+          const: entity.active
+          description: >-
+            409. The operation needs an archived entity (un-archive, delete), and it is active. No
+            params.
+        - title: NameTaken
+          const: name.taken
+          description: >-
+            409. Another entity in the same scope has this name, ignoring case (SPEC §5.1), archived
+            ones too. params: `existing`, that entity's `{id, name}`.
+        - title: DeleteBlocked
+          const: delete.blocked
+          description: >-
+            409. Active dependants block the deletion (SPEC §6.4). params: how many of each kind block
+            it, only the kinds that do: `stores`.
         - title: Validation
           const: validation
           description: >-
@@ -320,6 +527,89 @@ components:
             Holds a character not allowed there: in a name, control, separator or invisible format
             characters (the zero-width joiner excepted); in a description, control characters other than
             line breaks and tabs. params: `character`, the first one found, as `U+200B`.
+
+    Status:
+      type: string
+      description: Active or archived (SPEC §6.3), for franchises, stores and slots.
+      enum: [active, archived]
+
+    Franchise:
+      type: object
+      description: A franchise (SPEC §5.2). Its menu plan is added with the update plans (M5).
+      required: [id, name, status, revision, counts]
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description:
+          type: string
+          description: Left out when it has none.
+        status: { $ref: "#/components/schemas/Status" }
+        revision: { type: integer, minimum: 1 }
+        counts: { $ref: "#/components/schemas/FranchiseCounts" }
+
+    FranchiseCounts:
+      type: object
+      description: |
+        What the franchise holds, for the list's columns, the archive warning and the Delete button's
+        tooltip. Slots and TVs are added with them (M5, M7).
+      required: [stores]
+      additionalProperties: false
+      properties:
+        stores: { $ref: "#/components/schemas/StatusCounts" }
+
+    StatusCounts:
+      type: object
+      required: [active, archived]
+      additionalProperties: false
+      properties:
+        active: { type: integer, minimum: 0 }
+        archived: { type: integer, minimum: 0 }
+
+    FranchisePage:
+      type: object
+      required: [items, page, total]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Franchise" }
+        page: { type: integer, minimum: 1 }
+        total:
+          type: integer
+          minimum: 0
+          description: How many franchises match, on all pages.
+
+    FranchiseCreate:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          description: Cleaned and checked as SPEC §5.1 says; at most 100 characters.
+        description:
+          type: string
+          description: At most 2000 characters; empty, or left out, for none.
+
+    FranchiseEdit:
+      type: object
+      required: [revision]
+      additionalProperties: false
+      properties:
+        revision: { type: integer, minimum: 1 }
+        name: { type: string }
+        description:
+          type: string
+          description: Empty clears it.
+
+    RevisionOnly:
+      type: object
+      description: The body of an action that needs nothing but the revision it was based on.
+      required: [revision]
+      additionalProperties: false
+      properties:
+        revision: { type: integer, minimum: 1 }
 
     EntityRef:
       type: object

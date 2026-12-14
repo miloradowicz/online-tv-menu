@@ -592,7 +592,20 @@ query.
   sessions' key, a refresh bringing a renamed user's name. Checked in the Compose setup: migrations
   2 and 3 applied to the existing database.
 - **T3.4** Franchise operations (create, rename, description, archive with warning, un-archive,
-  delete). Op-reference tests: permission, precondition, history entries.
+  delete). Op-reference tests: permission, precondition, history entries. Done 2026-12-14 (design
+  reviewed the same day; SPEC §4.4, §12.1, §14.3, §15.1): `admin.yaml` gains the list (paged, by name in
+  ICU's root collation, name search, "show archived"), get, create, edit (`PATCH`), archive,
+  un-archive and delete, the `Franchise` schema with its store counts (for the archive warning and
+  the Delete tooltip), and the codes `revision.conflict`, `entity.archived`, `entity.active`,
+  `name.taken` (with the holder) and `delete.blocked` (with counts); `notFound` also means no such
+  entity. Handlers refuse by returning a refusal as their error, so every operation answers refusals
+  the same way. A database that doesn't answer is 503; a statement it refuses is a fault (500). Each
+  change locks the franchise, then checks its revision and state; delete then locks its stores and
+  deletes each with its `deleted` entry, caused by the franchise's. Name clashes are left to the
+  unique index, so racing requests can't both get a name. The menu plan waits for T5.7, rename's TV
+  events for M7, Created / Last changed for T3.7. Tests: each operation's permission, preconditions
+  in order, entries and revisions; invalid fields together; the list's order, paging, search (`%`
+  and `_` as typed) and counts; eight racers for one name; the database down.
 - **T3.5** Store operations, including move with rename and un-archive under an archived parent. Rules
   that involve TVs are completed in M7.
 - **T3.6** Optimistic locking: a stale revision gives the "changed by someone else" code. Checks across

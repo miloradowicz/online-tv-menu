@@ -5,9 +5,16 @@ package adminapi
 // OperationRoles is every operation's x-role, by its name as the strict server's middleware receives
 // it.
 var OperationRoles = map[string]OperationRole{
-	"GetHealth":      OperationRoleNone, // GET /health
-	"GetSession":     OperationRoleNone, // GET /api/session
-	"SignIn":         OperationRoleNone, // GET /api/sign-in
-	"SignInCallback": OperationRoleNone, // GET /api/sign-in/callback
-	"SignOut":        OperationRoleNone, // DELETE /api/session
+	"ArchiveFranchise":   OperationRoleManager, // POST /api/franchises/{id}/archive
+	"CreateFranchise":    OperationRoleManager, // POST /api/franchises
+	"DeleteFranchise":    OperationRoleAdmin,   // DELETE /api/franchises/{id}
+	"EditFranchise":      OperationRoleManager, // PATCH /api/franchises/{id}
+	"GetFranchise":       OperationRoleManager, // GET /api/franchises/{id}
+	"GetHealth":          OperationRoleNone,    // GET /health
+	"GetSession":         OperationRoleNone,    // GET /api/session
+	"ListFranchises":     OperationRoleManager, // GET /api/franchises
+	"SignIn":             OperationRoleNone,    // GET /api/sign-in
+	"SignInCallback":     OperationRoleNone,    // GET /api/sign-in/callback
+	"SignOut":            OperationRoleNone,    // DELETE /api/session
+	"UnarchiveFranchise": OperationRoleManager, // POST /api/franchises/{id}/unarchive
 }

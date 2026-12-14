@@ -89,6 +89,10 @@ func Key(s string) string {
 	return norm.NFC.String(cases.Fold().String(norm.NFD.String(s)))
 }
 
+// SearchKey is the key a name search looks for in names' keys: the text cleaned as a name is, without
+// a name's checks; "" searches for nothing in particular.
+func SearchKey(s string) string { return Key(collapseSpaces(trim(norm.NFC.String(valid(s))))) }
+
 // valid replaces bytes that aren't UTF-8 with U+FFFD, as the JSON decoder does, so nothing else has
 // to care.
 func valid(s string) string { return strings.ToValidUTF8(s, "�") }

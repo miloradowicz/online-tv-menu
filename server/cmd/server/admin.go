@@ -5,13 +5,17 @@ import (
 	"crypto/rand"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/puddle/v2"
 	"github.com/oapi-codegen/runtime"
 
 	"github.com/miloradowicz/online-tv-menu/server/internal/adminapi"
@@ -52,7 +56,7 @@ func adminHandler(h *adminHandlers, mux *http.ServeMux) http.Handler {
 	middlewares := []adminapi.StrictMiddlewareFunc{withCookies, h.access(adminapi.OperationRoles)} // the last runs first
 	strictHandler := adminapi.NewStrictHandlerWithOptions(h, middlewares, adminapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  badRequest,
-		ResponseErrorHandlerFunc: h.internalError,
+		ResponseErrorHandlerFunc: h.responseError,
 	})
 	routes := adminapi.HandlerWithOptions(strictHandler, adminapi.StdHTTPServerOptions{
 		BaseRouter: mux, ErrorHandlerFunc: badRequest,
@@ -130,6 +134,57 @@ func badRequest(w http.ResponseWriter, _ *http.Request, err error) {
 		return
 	}
 	writeError(w, http.StatusBadRequest, adminapi.Error{Code: adminapi.ErrorCodeRequestMalformed})
+}
+
+// refusal is an error answer a handler returns as its error, for the strict server to hand to
+// responseError: one way to refuse, whatever the operation's generated answers.
+type refusal struct {
+	status int
+	body   adminapi.Error
+}
+
+func (r *refusal) Error() string { return fmt.Sprintf("%d %s", r.status, r.body.Code) }
+
+// refuse returns the refusal with status, code and params (nil for none).
+func refuse(status int, code adminapi.ErrorCode, params map[string]any) *refusal {
+	return &refusal{status: status, body: adminapi.Error{Code: code, Params: params}}
+}
+
+// The refusals without params.
+var (
+	errMalformed = refuse(http.StatusBadRequest, adminapi.ErrorCodeRequestMalformed, nil)
+	errNotFound  = refuse(http.StatusNotFound, adminapi.ErrorCodeNotFound, nil)
+	errRevision  = refuse(http.StatusConflict, adminapi.ErrorCodeRevisionConflict, nil)
+	errArchived  = refuse(http.StatusConflict, adminapi.ErrorCodeEntityArchived, nil)
+	errActive    = refuse(http.StatusConflict, adminapi.ErrorCodeEntityActive, nil)
+)
+
+// responseError answers the error a handler returned: a refusal as it says; the database not
+// answering, 503 unavailable; anything else is a fault, 500 internal.
+func (h *adminHandlers) responseError(w http.ResponseWriter, r *http.Request, err error) {
+	var refused *refusal
+	switch {
+	case errors.As(err, &refused):
+		writeError(w, refused.status, refused.body)
+	case unanswered(err):
+		h.log.Warn("admin API: the database doesn't answer", "method", r.Method, "path", r.URL.Path, "err", err)
+		writeError(w, http.StatusServiceUnavailable, adminapi.Error{Code: adminapi.ErrorCodeUnavailable})
+	default:
+		h.internalError(w, r, err)
+	}
+}
+
+// unanswered says whether err means the database couldn't be reached or the connection broke, rather
+// than that the database refused a statement (a fault in the server) or anything else went wrong.
+func unanswered(err error) bool {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return false
+	}
+	var connectErr *pgconn.ConnectError
+	var netErr net.Error
+	return errors.As(err, &connectErr) || errors.As(err, &netErr) || errors.Is(err, puddle.ErrClosedPool) ||
+		errors.Is(err, io.ErrUnexpectedEOF) || pgconn.Timeout(err) || pgconn.SafeToRetry(err)
 }
 
 // internalError answers a fault in the server: 500 internal with a request ID, which is logged with

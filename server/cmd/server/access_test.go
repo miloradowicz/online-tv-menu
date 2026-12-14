@@ -23,6 +23,14 @@ var wantRoles = map[string]adminapi.OperationRole{
 	"SignIn":         adminapi.OperationRoleNone, // §4.3: before a session exists
 	"SignInCallback": adminapi.OperationRoleNone, // §4.3
 	"SignOut":        adminapi.OperationRoleNone, // §4.3: any session, also one without a role
+
+	"ListFranchises":     adminapi.OperationRoleManager, // §4.2: both roles see all franchises
+	"GetFranchise":       adminapi.OperationRoleManager,
+	"CreateFranchise":    adminapi.OperationRoleManager, // franchises & stores: create, edit
+	"EditFranchise":      adminapi.OperationRoleManager,
+	"ArchiveFranchise":   adminapi.OperationRoleManager, // archive / un-archive anything
+	"UnarchiveFranchise": adminapi.OperationRoleManager,
+	"DeleteFranchise":    adminapi.OperationRoleAdmin, // delete anything: Admin only
 }
 
 func TestOperationRoles(t *testing.T) {
@@ -61,7 +69,7 @@ func TestAllows(t *testing.T) {
 	}
 }
 
-// probeRoles are stand-in operations of each role: no endpoint needs a role before M3.
+// probeRoles are stand-in operations of each role, to test the checks apart from any endpoint.
 var probeRoles = map[string]adminapi.OperationRole{
 	"Open": adminapi.OperationRoleNone, "Manage": adminapi.OperationRoleManager, "Administer": adminapi.OperationRoleAdmin,
 }

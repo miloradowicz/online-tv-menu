@@ -97,10 +97,23 @@ var noFollow = &http.Client{
 // listener. It returns the answer with its body read.
 func (b *browser) do(method, addr string) (*http.Response, string) {
 	b.t.Helper()
+	return b.doBody(method, addr, "")
+}
+
+// doBody is do with a JSON body ("" for none).
+func (b *browser) doBody(method, addr, sent string) (*http.Response, string) {
+	b.t.Helper()
 	addr = strings.Replace(addr, testGUIOrigin, b.admin, 1)
-	req, err := http.NewRequest(method, addr, nil)
+	var reader io.Reader
+	if sent != "" {
+		reader = strings.NewReader(sent)
+	}
+	req, err := http.NewRequest(method, addr, reader)
 	if err != nil {
 		b.t.Fatal(err)
+	}
+	if sent != "" {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	if strings.HasPrefix(addr, b.admin) {
 		for _, c := range b.cookies {

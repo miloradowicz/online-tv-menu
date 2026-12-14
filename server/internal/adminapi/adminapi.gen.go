@@ -19,10 +19,15 @@ import (
 // Defines values for ErrorCode.
 const (
 	ErrorCodeCsrfInvalid         ErrorCode = "csrf.invalid"
+	ErrorCodeDeleteBlocked       ErrorCode = "delete.blocked"
+	ErrorCodeEntityActive        ErrorCode = "entity.active"
+	ErrorCodeEntityArchived      ErrorCode = "entity.archived"
 	ErrorCodeInternal            ErrorCode = "internal"
+	ErrorCodeNameTaken           ErrorCode = "name.taken"
 	ErrorCodeNotFound            ErrorCode = "notFound"
 	ErrorCodeRequestMalformed    ErrorCode = "request.malformed"
 	ErrorCodeRequestUnknownField ErrorCode = "request.unknownField"
+	ErrorCodeRevisionConflict    ErrorCode = "revision.conflict"
 	ErrorCodeRoleNotAllowed      ErrorCode = "role.notAllowed"
 	ErrorCodeSessionNone         ErrorCode = "session.none"
 	ErrorCodeUnavailable         ErrorCode = "unavailable"
@@ -34,13 +39,23 @@ func (e ErrorCode) Valid() bool {
 	switch e {
 	case ErrorCodeCsrfInvalid:
 		return true
+	case ErrorCodeDeleteBlocked:
+		return true
+	case ErrorCodeEntityActive:
+		return true
+	case ErrorCodeEntityArchived:
+		return true
 	case ErrorCodeInternal:
+		return true
+	case ErrorCodeNameTaken:
 		return true
 	case ErrorCodeNotFound:
 		return true
 	case ErrorCodeRequestMalformed:
 		return true
 	case ErrorCodeRequestUnknownField:
+		return true
+	case ErrorCodeRevisionConflict:
 		return true
 	case ErrorCodeRoleNotAllowed:
 		return true
@@ -151,6 +166,42 @@ func (e SignInError) Valid() bool {
 	}
 }
 
+// Defines values for Status.
+const (
+	StatusActive   Status = "active"
+	StatusArchived Status = "archived"
+)
+
+// Valid indicates whether the value is a known member of the Status enum.
+func (e Status) Valid() bool {
+	switch e {
+	case StatusActive:
+		return true
+	case StatusArchived:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListFranchisesParamsSort.
+const (
+	ListFranchisesParamsSortMinusName ListFranchisesParamsSort = "-name"
+	ListFranchisesParamsSortName      ListFranchisesParamsSort = "name"
+)
+
+// Valid indicates whether the value is a known member of the ListFranchisesParamsSort enum.
+func (e ListFranchisesParamsSort) Valid() bool {
+	switch e {
+	case ListFranchisesParamsSortMinusName:
+		return true
+	case ListFranchisesParamsSortName:
+		return true
+	default:
+		return false
+	}
+}
+
 // EntityRef An entity named in an answer or an error's params, so the GUI can link it.
 type EntityRef struct {
 	ID   openapi_types.UUID `json:"id"`
@@ -195,6 +246,54 @@ type FieldError struct {
 // `[...s.normalize('NFC')].length`, not `s.length`.
 type FieldErrorCode string
 
+// Franchise A franchise (SPEC §5.2). Its menu plan is added with the update plans (M5).
+type Franchise struct {
+	// Counts What the franchise holds, for the list's columns, the archive warning and the Delete button's
+	// tooltip. Slots and TVs are added with them (M5, M7).
+	Counts FranchiseCounts `json:"counts"`
+
+	// Description Left out when it has none.
+	Description *string            `json:"description,omitempty"`
+	ID          openapi_types.UUID `json:"id"`
+	Name        string             `json:"name"`
+	Revision    int                `json:"revision"`
+
+	// Status Active or archived (SPEC §6.3), for franchises, stores and slots.
+	Status Status `json:"status"`
+}
+
+// FranchiseCounts What the franchise holds, for the list's columns, the archive warning and the Delete button's
+// tooltip. Slots and TVs are added with them (M5, M7).
+type FranchiseCounts struct {
+	Stores StatusCounts `json:"stores"`
+}
+
+// FranchiseCreate defines model for FranchiseCreate.
+type FranchiseCreate struct {
+	// Description At most 2000 characters; empty, or left out, for none.
+	Description *string `json:"description,omitempty"`
+
+	// Name Cleaned and checked as SPEC §5.1 says; at most 100 characters.
+	Name string `json:"name"`
+}
+
+// FranchiseEdit defines model for FranchiseEdit.
+type FranchiseEdit struct {
+	// Description Empty clears it.
+	Description *string `json:"description,omitempty"`
+	Name        *string `json:"name,omitempty"`
+	Revision    int     `json:"revision"`
+}
+
+// FranchisePage defines model for FranchisePage.
+type FranchisePage struct {
+	Items []Franchise `json:"items"`
+	Page  int         `json:"page"`
+
+	// Total How many franchises match, on all pages.
+	Total int `json:"total"`
+}
+
 // Health defines model for Health.
 type Health struct {
 	// Failing What doesn't answer; left out when everything does.
@@ -210,6 +309,11 @@ type HealthFailing string
 
 // HealthStatus defines model for Health.Status.
 type HealthStatus string
+
+// RevisionOnly The body of an action that needs nothing but the revision it was based on.
+type RevisionOnly struct {
+	Revision int `json:"revision"`
+}
 
 // Role A session's role (SPEC §4.1); Admin wins for a user in both groups.
 type Role string
@@ -230,6 +334,38 @@ type Session struct {
 // body. Listed here so the GUI has a constant for each.
 type SignInError string
 
+// Status Active or archived (SPEC §6.3), for franchises, stores and slots.
+type Status string
+
+// StatusCounts defines model for StatusCounts.
+type StatusCounts struct {
+	Active   int `json:"active"`
+	Archived int `json:"archived"`
+}
+
+// ListFranchisesParams defines parameters for ListFranchises.
+type ListFranchisesParams struct {
+	Page *int `form:"page,omitempty" json:"page,omitempty"`
+
+	// Sort By name, ignoring case and accents, in no particular language's order (ICU's root
+	// collation); `-name` descending. The id breaks ties.
+	Sort *ListFranchisesParamsSort `form:"sort,omitempty" json:"sort,omitempty"`
+
+	// Search Only names containing this text, compared as names are (SPEC §5.1).
+	Search *string `form:"search,omitempty" json:"search,omitempty"`
+
+	// IncludeArchived Archived franchises too (the list's "show archived" toggle).
+	IncludeArchived *bool `form:"includeArchived,omitempty" json:"includeArchived,omitempty"`
+}
+
+// ListFranchisesParamsSort defines parameters for ListFranchises.
+type ListFranchisesParamsSort string
+
+// DeleteFranchiseParams defines parameters for DeleteFranchise.
+type DeleteFranchiseParams struct {
+	Revision int `form:"revision" json:"revision"`
+}
+
 // SignInParams defines parameters for SignIn.
 type SignInParams struct {
 	ReturnTo *string `form:"returnTo,omitempty" json:"returnTo,omitempty"`
@@ -245,8 +381,41 @@ type SignInCallbackParams struct {
 	ErrorDescription *string `form:"error_description,omitempty" json:"error_description,omitempty"`
 }
 
+// CreateFranchiseJSONRequestBody defines body for CreateFranchise for application/json ContentType.
+type CreateFranchiseJSONRequestBody = FranchiseCreate
+
+// EditFranchiseJSONRequestBody defines body for EditFranchise for application/json ContentType.
+type EditFranchiseJSONRequestBody = FranchiseEdit
+
+// ArchiveFranchiseJSONRequestBody defines body for ArchiveFranchise for application/json ContentType.
+type ArchiveFranchiseJSONRequestBody = RevisionOnly
+
+// UnarchiveFranchiseJSONRequestBody defines body for UnarchiveFranchise for application/json ContentType.
+type UnarchiveFranchiseJSONRequestBody = RevisionOnly
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListFranchises A page of franchises, active ones only unless archived ones are asked for.
+	// (GET /api/franchises)
+	ListFranchises(w http.ResponseWriter, r *http.Request, params ListFranchisesParams)
+	// CreateFranchise Creates an active franchise. History `created`.
+	// (POST /api/franchises)
+	CreateFranchise(w http.ResponseWriter, r *http.Request)
+	// DeleteFranchise Deletes an archived franchise and its stores. History `deleted`, then each store's `deleted`.
+	// (DELETE /api/franchises/{id})
+	DeleteFranchise(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteFranchiseParams)
+	// GetFranchise One franchise, active or archived.
+	// (GET /api/franchises/{id})
+	GetFranchise(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// EditFranchise Renames an active franchise or changes its description. History `renamed`, `description_changed`.
+	// (PATCH /api/franchises/{id})
+	EditFranchise(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// ArchiveFranchise Archives an active franchise; nothing in it is archived with it. History `archived`.
+	// (POST /api/franchises/{id}/archive)
+	ArchiveFranchise(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// UnarchiveFranchise Un-archives an archived franchise. History `unarchived`.
+	// (POST /api/franchises/{id}/unarchive)
+	UnarchiveFranchise(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// SignOut Signs out of this app (not of Microsoft) and clears the cookie.
 	// (DELETE /api/session)
 	SignOut(w http.ResponseWriter, r *http.Request)
@@ -272,6 +441,238 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListFranchises operation middleware
+func (siw *ServerInterfaceWrapper) ListFranchises(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListFranchisesParams
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page", r.URL.Query(), &params.Page, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "search" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "search", r.URL.Query(), &params.Search, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "search"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "search", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "includeArchived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "includeArchived", r.URL.Query(), &params.IncludeArchived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "includeArchived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "includeArchived", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListFranchises(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateFranchise operation middleware
+func (siw *ServerInterfaceWrapper) CreateFranchise(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateFranchise(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteFranchise operation middleware
+func (siw *ServerInterfaceWrapper) DeleteFranchise(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteFranchiseParams
+
+	// ------------- Required query parameter "revision" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "revision", r.URL.Query(), &params.Revision, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "revision"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "revision", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteFranchise(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetFranchise operation middleware
+func (siw *ServerInterfaceWrapper) GetFranchise(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetFranchise(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EditFranchise operation middleware
+func (siw *ServerInterfaceWrapper) EditFranchise(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EditFranchise(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ArchiveFranchise operation middleware
+func (siw *ServerInterfaceWrapper) ArchiveFranchise(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ArchiveFranchise(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UnarchiveFranchise operation middleware
+func (siw *ServerInterfaceWrapper) UnarchiveFranchise(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UnarchiveFranchise(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // SignOut operation middleware
 func (siw *ServerInterfaceWrapper) SignOut(w http.ResponseWriter, r *http.Request) {
@@ -545,11 +946,730 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/sign-in/callback", wrapper.SignInCallback)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/session", wrapper.SignOut)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/session", wrapper.GetSession)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/franchises", wrapper.ListFranchises)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/franchises", wrapper.CreateFranchise)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/franchises/{id}", wrapper.DeleteFranchise)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/franchises/{id}", wrapper.GetFranchise)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/franchises/{id}", wrapper.EditFranchise)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/franchises/{id}/archive", wrapper.ArchiveFranchise)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/franchises/{id}/unarchive", wrapper.UnarchiveFranchise)
 
 	return m
 }
 
 type ErrorJSONResponse Error
+
+type ListFranchisesRequestObject struct {
+	Params ListFranchisesParams
+}
+
+type ListFranchisesResponseObject interface {
+	VisitListFranchisesResponse(w http.ResponseWriter) error
+}
+
+type ListFranchises200JSONResponse FranchisePage
+
+func (response ListFranchises200JSONResponse) VisitListFranchisesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFranchises400JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListFranchises400JSONResponse) VisitListFranchisesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFranchises401JSONResponse Error
+
+func (response ListFranchises401JSONResponse) VisitListFranchisesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFranchises403JSONResponse Error
+
+func (response ListFranchises403JSONResponse) VisitListFranchisesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFranchises503JSONResponse Error
+
+func (response ListFranchises503JSONResponse) VisitListFranchisesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFranchiseRequestObject struct {
+	Body *CreateFranchiseJSONRequestBody
+}
+
+type CreateFranchiseResponseObject interface {
+	VisitCreateFranchiseResponse(w http.ResponseWriter) error
+}
+
+type CreateFranchise201JSONResponse Franchise
+
+func (response CreateFranchise201JSONResponse) VisitCreateFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFranchise400JSONResponse struct{ ErrorJSONResponse }
+
+func (response CreateFranchise400JSONResponse) VisitCreateFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFranchise401JSONResponse Error
+
+func (response CreateFranchise401JSONResponse) VisitCreateFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFranchise403JSONResponse Error
+
+func (response CreateFranchise403JSONResponse) VisitCreateFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFranchise409JSONResponse Error
+
+func (response CreateFranchise409JSONResponse) VisitCreateFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFranchise422JSONResponse Error
+
+func (response CreateFranchise422JSONResponse) VisitCreateFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFranchise503JSONResponse Error
+
+func (response CreateFranchise503JSONResponse) VisitCreateFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteFranchiseRequestObject struct {
+	ID     openapi_types.UUID `json:"id"`
+	Params DeleteFranchiseParams
+}
+
+type DeleteFranchiseResponseObject interface {
+	VisitDeleteFranchiseResponse(w http.ResponseWriter) error
+}
+
+type DeleteFranchise204Response struct {
+}
+
+func (response DeleteFranchise204Response) VisitDeleteFranchiseResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteFranchise400JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteFranchise400JSONResponse) VisitDeleteFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteFranchise401JSONResponse Error
+
+func (response DeleteFranchise401JSONResponse) VisitDeleteFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteFranchise403JSONResponse Error
+
+func (response DeleteFranchise403JSONResponse) VisitDeleteFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteFranchise404JSONResponse Error
+
+func (response DeleteFranchise404JSONResponse) VisitDeleteFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteFranchise409JSONResponse Error
+
+func (response DeleteFranchise409JSONResponse) VisitDeleteFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteFranchise503JSONResponse Error
+
+func (response DeleteFranchise503JSONResponse) VisitDeleteFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFranchiseRequestObject struct {
+	ID openapi_types.UUID `json:"id"`
+}
+
+type GetFranchiseResponseObject interface {
+	VisitGetFranchiseResponse(w http.ResponseWriter) error
+}
+
+type GetFranchise200JSONResponse Franchise
+
+func (response GetFranchise200JSONResponse) VisitGetFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFranchise400JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetFranchise400JSONResponse) VisitGetFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFranchise401JSONResponse Error
+
+func (response GetFranchise401JSONResponse) VisitGetFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFranchise403JSONResponse Error
+
+func (response GetFranchise403JSONResponse) VisitGetFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFranchise404JSONResponse Error
+
+func (response GetFranchise404JSONResponse) VisitGetFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFranchise503JSONResponse Error
+
+func (response GetFranchise503JSONResponse) VisitGetFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EditFranchiseRequestObject struct {
+	ID   openapi_types.UUID `json:"id"`
+	Body *EditFranchiseJSONRequestBody
+}
+
+type EditFranchiseResponseObject interface {
+	VisitEditFranchiseResponse(w http.ResponseWriter) error
+}
+
+type EditFranchise200JSONResponse Franchise
+
+func (response EditFranchise200JSONResponse) VisitEditFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EditFranchise400JSONResponse struct{ ErrorJSONResponse }
+
+func (response EditFranchise400JSONResponse) VisitEditFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EditFranchise401JSONResponse Error
+
+func (response EditFranchise401JSONResponse) VisitEditFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EditFranchise403JSONResponse Error
+
+func (response EditFranchise403JSONResponse) VisitEditFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EditFranchise404JSONResponse Error
+
+func (response EditFranchise404JSONResponse) VisitEditFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EditFranchise409JSONResponse Error
+
+func (response EditFranchise409JSONResponse) VisitEditFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EditFranchise422JSONResponse Error
+
+func (response EditFranchise422JSONResponse) VisitEditFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EditFranchise503JSONResponse Error
+
+func (response EditFranchise503JSONResponse) VisitEditFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveFranchiseRequestObject struct {
+	ID   openapi_types.UUID `json:"id"`
+	Body *ArchiveFranchiseJSONRequestBody
+}
+
+type ArchiveFranchiseResponseObject interface {
+	VisitArchiveFranchiseResponse(w http.ResponseWriter) error
+}
+
+type ArchiveFranchise200JSONResponse Franchise
+
+func (response ArchiveFranchise200JSONResponse) VisitArchiveFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveFranchise400JSONResponse struct{ ErrorJSONResponse }
+
+func (response ArchiveFranchise400JSONResponse) VisitArchiveFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveFranchise401JSONResponse Error
+
+func (response ArchiveFranchise401JSONResponse) VisitArchiveFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveFranchise403JSONResponse Error
+
+func (response ArchiveFranchise403JSONResponse) VisitArchiveFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveFranchise404JSONResponse Error
+
+func (response ArchiveFranchise404JSONResponse) VisitArchiveFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveFranchise409JSONResponse Error
+
+func (response ArchiveFranchise409JSONResponse) VisitArchiveFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ArchiveFranchise503JSONResponse Error
+
+func (response ArchiveFranchise503JSONResponse) VisitArchiveFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnarchiveFranchiseRequestObject struct {
+	ID   openapi_types.UUID `json:"id"`
+	Body *UnarchiveFranchiseJSONRequestBody
+}
+
+type UnarchiveFranchiseResponseObject interface {
+	VisitUnarchiveFranchiseResponse(w http.ResponseWriter) error
+}
+
+type UnarchiveFranchise200JSONResponse Franchise
+
+func (response UnarchiveFranchise200JSONResponse) VisitUnarchiveFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnarchiveFranchise400JSONResponse struct{ ErrorJSONResponse }
+
+func (response UnarchiveFranchise400JSONResponse) VisitUnarchiveFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnarchiveFranchise401JSONResponse Error
+
+func (response UnarchiveFranchise401JSONResponse) VisitUnarchiveFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnarchiveFranchise403JSONResponse Error
+
+func (response UnarchiveFranchise403JSONResponse) VisitUnarchiveFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnarchiveFranchise404JSONResponse Error
+
+func (response UnarchiveFranchise404JSONResponse) VisitUnarchiveFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnarchiveFranchise409JSONResponse Error
+
+func (response UnarchiveFranchise409JSONResponse) VisitUnarchiveFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnarchiveFranchise503JSONResponse Error
+
+func (response UnarchiveFranchise503JSONResponse) VisitUnarchiveFranchiseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type SignOutRequestObject struct {
 }
@@ -734,6 +1854,27 @@ func (response GetHealth503JSONResponse) VisitGetHealthResponse(w http.ResponseW
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListFranchises A page of franchises, active ones only unless archived ones are asked for.
+	// (GET /api/franchises)
+	ListFranchises(ctx context.Context, request ListFranchisesRequestObject) (ListFranchisesResponseObject, error)
+	// CreateFranchise Creates an active franchise. History `created`.
+	// (POST /api/franchises)
+	CreateFranchise(ctx context.Context, request CreateFranchiseRequestObject) (CreateFranchiseResponseObject, error)
+	// DeleteFranchise Deletes an archived franchise and its stores. History `deleted`, then each store's `deleted`.
+	// (DELETE /api/franchises/{id})
+	DeleteFranchise(ctx context.Context, request DeleteFranchiseRequestObject) (DeleteFranchiseResponseObject, error)
+	// GetFranchise One franchise, active or archived.
+	// (GET /api/franchises/{id})
+	GetFranchise(ctx context.Context, request GetFranchiseRequestObject) (GetFranchiseResponseObject, error)
+	// EditFranchise Renames an active franchise or changes its description. History `renamed`, `description_changed`.
+	// (PATCH /api/franchises/{id})
+	EditFranchise(ctx context.Context, request EditFranchiseRequestObject) (EditFranchiseResponseObject, error)
+	// ArchiveFranchise Archives an active franchise; nothing in it is archived with it. History `archived`.
+	// (POST /api/franchises/{id}/archive)
+	ArchiveFranchise(ctx context.Context, request ArchiveFranchiseRequestObject) (ArchiveFranchiseResponseObject, error)
+	// UnarchiveFranchise Un-archives an archived franchise. History `unarchived`.
+	// (POST /api/franchises/{id}/unarchive)
+	UnarchiveFranchise(ctx context.Context, request UnarchiveFranchiseRequestObject) (UnarchiveFranchiseResponseObject, error)
 	// SignOut Signs out of this app (not of Microsoft) and clears the cookie.
 	// (DELETE /api/session)
 	SignOut(ctx context.Context, request SignOutRequestObject) (SignOutResponseObject, error)
@@ -791,6 +1932,215 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// ListFranchises operation middleware
+func (sh *strictHandler) ListFranchises(w http.ResponseWriter, r *http.Request, params ListFranchisesParams) {
+	var request ListFranchisesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListFranchises(ctx, request.(ListFranchisesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListFranchises")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListFranchisesResponseObject); ok {
+		if err := validResponse.VisitListFranchisesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateFranchise operation middleware
+func (sh *strictHandler) CreateFranchise(w http.ResponseWriter, r *http.Request) {
+	var request CreateFranchiseRequestObject
+
+	var body CreateFranchiseJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateFranchise(ctx, request.(CreateFranchiseRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateFranchise")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateFranchiseResponseObject); ok {
+		if err := validResponse.VisitCreateFranchiseResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteFranchise operation middleware
+func (sh *strictHandler) DeleteFranchise(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteFranchiseParams) {
+	var request DeleteFranchiseRequestObject
+
+	request.ID = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteFranchise(ctx, request.(DeleteFranchiseRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteFranchise")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteFranchiseResponseObject); ok {
+		if err := validResponse.VisitDeleteFranchiseResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetFranchise operation middleware
+func (sh *strictHandler) GetFranchise(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetFranchiseRequestObject
+
+	request.ID = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetFranchise(ctx, request.(GetFranchiseRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetFranchise")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetFranchiseResponseObject); ok {
+		if err := validResponse.VisitGetFranchiseResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// EditFranchise operation middleware
+func (sh *strictHandler) EditFranchise(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request EditFranchiseRequestObject
+
+	request.ID = id
+
+	var body EditFranchiseJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.EditFranchise(ctx, request.(EditFranchiseRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EditFranchise")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EditFranchiseResponseObject); ok {
+		if err := validResponse.VisitEditFranchiseResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ArchiveFranchise operation middleware
+func (sh *strictHandler) ArchiveFranchise(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request ArchiveFranchiseRequestObject
+
+	request.ID = id
+
+	var body ArchiveFranchiseJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ArchiveFranchise(ctx, request.(ArchiveFranchiseRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ArchiveFranchise")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ArchiveFranchiseResponseObject); ok {
+		if err := validResponse.VisitArchiveFranchiseResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UnarchiveFranchise operation middleware
+func (sh *strictHandler) UnarchiveFranchise(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request UnarchiveFranchiseRequestObject
+
+	request.ID = id
+
+	var body UnarchiveFranchiseJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UnarchiveFranchise(ctx, request.(UnarchiveFranchiseRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UnarchiveFranchise")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UnarchiveFranchiseResponseObject); ok {
+		if err := validResponse.VisitUnarchiveFranchiseResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // SignOut operation middleware
